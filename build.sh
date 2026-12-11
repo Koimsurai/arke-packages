@@ -38,7 +38,15 @@ if [ -z "$(find "$in" -name '*.deb' -print -quit)" ]; then
     exit 1
 fi
 
-gpg --batch --armor --export "$SIGNING_KEY" >"$site/arke-packages.asc"
+# The public key is the committed file, byte for byte: Arke's install.sh checks its SHA-256, which
+# works where gpg isn't installed. It must be the key that signs.
+key_file="$(cd "$(dirname "$0")" && pwd)/arke-packages.asc"
+key_fpr=$(gpg --batch --show-keys --with-colons "$key_file" | awk -F: '/^fpr:/ {print $10; exit}')
+if [ "$key_fpr" != "$SIGNING_KEY" ]; then
+    echo "build.sh: arke-packages.asc is $key_fpr, not the signing key $SIGNING_KEY" >&2
+    exit 1
+fi
+cp "$key_file" "$site/arke-packages.asc"
 
 # APT: a suite per channel, a pool folder per channel and architecture (apt-ftparchive's --arch
 # doesn't pick packages by architecture: it leaves every one out).
@@ -106,11 +114,18 @@ for channel in $channels; do
         mkdir -p "$dir"
         find "$in/$channel" -maxdepth 1 -name "*-$arch.pkg.tar.zst" -exec cp {} "$dir/" \; 2>/dev/null || true
         set -- "$dir"/*.pkg.tar.zst
-        [ -e "$1" ] || continue
-        for pkg in "$dir"/*.pkg.tar.zst; do
-            sign_detached "$pkg" "$pkg.sig"
-        done
-        (cd "$dir" && repo-add --quiet arke.db.tar.gz ./*.pkg.tar.zst)
+        if [ -e "$1" ]; then
+            for pkg in "$dir"/*.pkg.tar.zst; do
+                sign_detached "$pkg" "$pkg.sig"
+            done
+            (cd "$dir" && repo-add --quiet arke.db.tar.gz ./*.pkg.tar.zst)
+        else
+            # A channel with no release yet (stable, while Linux is in preview) still gets a
+            # database, empty: without one, `pacman -Syu` fails for everyone who added it.
+            for db in arke.db arke.files; do
+                bsdtar -czf "$dir/$db.tar.gz" --format=ustar -T /dev/null
+            done
+        fi
         for db in arke.db arke.files; do
             rm -f "$dir/$db"
             cp "$dir/$db.tar.gz" "$dir/$db"

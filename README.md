@@ -11,7 +11,14 @@ There are two channels:
 - **rc**: release candidates, and stable releases once they're newer. While Arke for Linux is in
   preview, only this channel has packages.
 
-Replace `rc` with `stable` below for the stable channel.
+The quickest way: Arke's installer finds your package manager, adds the repository (checking its
+key) and installs Arke:
+
+```sh
+curl -fsSL https://github.com/Koimsurai/Arke/releases/latest/download/install.sh | sh -s -- --package
+```
+
+Or add it by hand, as below. Replace `rc` with `stable` for the stable channel.
 
 All repositories are signed with this key:
 
