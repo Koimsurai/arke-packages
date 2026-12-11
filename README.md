@@ -78,8 +78,22 @@ nix profile install github:Koimsurai/arke-packages
 nix profile upgrade arke   # later, for a new version
 ```
 
-On NixOS, add `github:Koimsurai/arke-packages` as an input of your flake and put
-`inputs.arke-packages.packages.${pkgs.system}.arke` in `environment.systemPackages`.
+On NixOS, add `github:Koimsurai/arke-packages` as an input of your flake and import its module:
+
+```nix
+imports = [ inputs.arke-packages.nixosModules.default ];
+programs.arke.enable = true;
+# Whole-computer search that stays current, also while Arke is closed. Arke's own
+# "Install" button can't add this service on NixOS.
+programs.arke.searchService.enable = true;
+# Who may use it; every user with isNormalUser unless set.
+# programs.arke.searchService.users = [ "alice" ];
+# The release candidates:
+# programs.arke.package = inputs.arke-packages.packages.${pkgs.system}.arke-rc;
+```
+
+Or, without the module, put `inputs.arke-packages.packages.${pkgs.system}.arke` in
+`environment.systemPackages`.
 
 ## Already installed Arke from a release's package?
 

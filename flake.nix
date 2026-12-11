@@ -27,5 +27,10 @@
           default = self.packages.${pkgs.stdenv.hostPlatform.system}.arke;
         }
       );
+
+      # programs.arke.enable, and programs.arke.searchService for whole-computer search that
+      # stays current (Arke's own button can't install the service on NixOS).
+      nixosModules.default = import ./nix/module.nix self;
+      nixosModules.arke = self.nixosModules.default;
     };
 }
