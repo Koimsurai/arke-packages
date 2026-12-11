@@ -65,8 +65,8 @@ printf '\n[arke]\nServer = https://koimsurai.github.io/arke-packages/arch/rc/$ar
 sudo pacman -Sy arke
 ```
 
-Or from the AUR, once Arke for Linux has a stable release: `arke-bin` (with your AUR helper, such
-as `yay -S arke-bin`).
+Arke isn't on the AUR yet: an `arke` or `arke-bin` you find there now isn't from Arke. This
+README will say when it is.
 
 ## Nix and NixOS
 
@@ -88,7 +88,7 @@ Add the repository as above; your package manager takes it from there.
 ## Official channels
 
 Arke is published by its maintainer only through its GitHub releases (and their `install.sh`),
-this repository (the package repositories, the flake, the AUR's `arke-bin`), Scoop's Koimsurai
+this repository (the package repositories and the flake), Scoop's Koimsurai
 bucket and winget. Packages of Arke elsewhere are their packagers' own.
 
 ## How it works
