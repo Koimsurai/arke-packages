@@ -65,13 +65,42 @@ printf '\n[arke]\nServer = https://koimsurai.github.io/arke-packages/arch/rc/$ar
 sudo pacman -Sy arke
 ```
 
+Or from the AUR, once Arke for Linux has a stable release: `arke-bin` (with your AUR helper, such
+as `yay -S arke-bin`).
+
+## Nix and NixOS
+
+This repository is a flake: `arke` is the stable channel (the release candidates until it has
+Arke for Linux), `arke-rc` the release candidates.
+
+```sh
+nix profile install github:Koimsurai/arke-packages
+nix profile upgrade arke   # later, for a new version
+```
+
+On NixOS, add `github:Koimsurai/arke-packages` as an input of your flake and put
+`inputs.arke-packages.packages.${pkgs.system}.arke` in `environment.systemPackages`.
+
 ## Already installed Arke from a release's package?
 
 Add the repository as above; your package manager takes it from there.
 
+## Official channels
+
+Arke is published by its maintainer only through its GitHub releases (and their `install.sh`),
+this repository (the package repositories, the flake, the AUR's `arke-bin`), Scoop's Koimsurai
+bucket and winget. Packages of Arke elsewhere are their packagers' own.
+
 ## How it works
 
-[`publish.yml`](.github/workflows/publish.yml) runs every three hours. When a channel's release
-changed, [`fetch.sh`](fetch.sh) downloads its packages, checked against the release's checksums,
-and [`build.sh`](build.sh) signs them and builds the repositories, which go to GitHub Pages. Only
-the newest release of each channel is kept.
+[`publish.yml`](.github/workflows/publish.yml) runs every three hours:
+
+- When a channel's release changed, [`fetch.sh`](fetch.sh) downloads its packages, checked
+  against the release's checksums, and [`build.sh`](build.sh) signs them and builds the
+  repositories, which go to GitHub Pages. Only the newest release of each channel is kept.
+- [`update-nix.sh`](update-nix.sh) points the flake at each channel's release
+  (`nix/sources.json`), which is committed once [`check-flake.sh`](check-flake.sh) has built and
+  run it.
+- [`update-aur.sh`](update-aur.sh) makes `arke-bin` for a new stable release from
+  [`aur/PKGBUILD.in`](aur/PKGBUILD.in), builds it once in Arch to check it, and pushes it to the
+  AUR.

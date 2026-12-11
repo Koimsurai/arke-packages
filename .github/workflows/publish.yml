@@ -1,6 +1,7 @@
 # Checks for a new Arke release with Linux packages every 3 hours (as the Scoop bucket's
-# excavator does) and, when one channel's release changed, rebuilds the signed repositories and
-# publishes them on GitHub Pages. Run it by hand to publish anyway.
+# excavator does). When a channel's release changed, it rebuilds the signed repositories for
+# GitHub Pages; it also keeps the Nix flake on each channel's release (after building it) and
+# publishes a new stable release to the AUR. Run it by hand to publish the repositories anyway.
 name: publish
 
 on:
@@ -9,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       force:
-        description: Publish even if no channel's release changed
+        description: Rebuild and publish the repositories even if no channel's release changed
         type: boolean
         default: false
 
@@ -20,12 +21,48 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
+  releases:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
     outputs:
-      changed: ${{ steps.compare.outputs.changed }}
+      stable: ${{ steps.tags.outputs.stable }}
+      rc: ${{ steps.tags.outputs.rc }}
+      changed: ${{ steps.tags.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: find each channel's release
+        id: tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force }}
+          SITE: https://koimsurai.github.io/arke-packages
+        run: |
+          sh fetch.sh --tags-only packages
+          stable=$(cat packages/stable/TAG 2>/dev/null || echo none)
+          rc=$(cat packages/rc/TAG 2>/dev/null || echo none)
+          echo "stable=$stable" >>"$GITHUB_OUTPUT"
+          echo "rc=$rc" >>"$GITHUB_OUTPUT"
+          wanted=$(printf 'stable %s\nrc %s' "$stable" "$rc")
+          published=$(curl -fsSL "$SITE/state.txt" 2>/dev/null || true)
+          echo "wanted:"; echo "$wanted"; echo "published:"; echo "$published"
+          if [ "$stable $rc" = "none none" ]; then
+            echo "No release has Linux packages yet: nothing to publish."
+            echo "changed=false" >>"$GITHUB_OUTPUT"
+          elif [ "$wanted" != "$published" ] || [ "$FORCE" = true ]; then
+            echo "changed=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >>"$GITHUB_OUTPUT"
+          fi
+
+  repositories:
+    needs: releases
+    if: needs.releases.outputs.changed == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,30 +71,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: sh fetch.sh packages
-      - name: compare with what is published
-        id: compare
-        env:
-          FORCE: ${{ inputs.force }}
-          SITE: https://koimsurai.github.io/arke-packages
-        run: |
-          wanted=$(for c in stable rc; do printf '%s %s\n' "$c" "$(cat "packages/$c/TAG" 2>/dev/null || echo none)"; done)
-          published=$(curl -fsSL "$SITE/state.txt" 2>/dev/null || true)
-          echo "wanted:"; echo "$wanted"; echo "published:"; echo "$published"
-          if [ "$wanted" = "$(printf 'stable none\nrc none')" ]; then
-            echo "No release has Linux packages yet: nothing to publish."
-            echo "changed=false" >>"$GITHUB_OUTPUT"
-          elif [ "$wanted" != "$published" ] || [ "$FORCE" = true ]; then
-            echo "changed=true" >>"$GITHUB_OUTPUT"
-          else
-            echo "changed=false" >>"$GITHUB_OUTPUT"
-          fi
       - name: install the repository tools
-        if: steps.compare.outputs.changed == 'true'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq apt-utils createrepo-c rpm pacman-package-manager libarchive-tools gnupg
       - name: build the repositories
-        if: steps.compare.outputs.changed == 'true'
         env:
           SIGNING_KEY_ASC: ${{ secrets.SIGNING_KEY }}
           SIGNING_KEY: ${{ vars.SIGNING_KEY_FINGERPRINT }}
@@ -68,13 +86,11 @@ jobs:
           sh build.sh packages site
           cp README.md site/
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
-        if: steps.compare.outputs.changed == 'true'
         with:
           path: site
 
   deploy:
-    needs: build
-    if: needs.build.outputs.changed == 'true'
+    needs: repositories
     runs-on: ubuntu-24.04
     permissions:
       pages: write
@@ -85,3 +101,74 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  # The flake follows each channel's release once it builds: nix/sources.json, committed here.
+  nix:
+    needs: releases
+    if: needs.releases.outputs.stable != 'none' || needs.releases.outputs.rc != 'none'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: write nix/sources.json
+        id: sources
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STABLE: ${{ needs.releases.outputs.stable }}
+          RC: ${{ needs.releases.outputs.rc }}
+        run: |
+          for c in stable rc; do
+            mkdir -p "packages/$c"
+            tag=$STABLE; [ "$c" = rc ] && tag=$RC
+            [ "$tag" = none ] || echo "$tag" >"packages/$c/TAG"
+          done
+          sh update-nix.sh packages
+          if git diff --quiet nix/sources.json; then
+            echo "changed=false" >>"$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >>"$GITHUB_OUTPUT"
+          fi
+      - name: build the flake's packages
+        if: steps.sources.outputs.changed == 'true'
+        run: docker run --rm -v "$PWD:/flake" -w /flake nixos/nix sh /flake/check-flake.sh
+      - name: commit it
+        if: steps.sources.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          STABLE: ${{ needs.releases.outputs.stable }}
+          RC: ${{ needs.releases.outputs.rc }}
+        run: |
+          git -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "nix: follow stable $STABLE, rc $RC" nix/sources.json
+          git push -q "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" HEAD:main
+
+  # A new stable release goes to the AUR as arke-bin, once the account's SSH key is a secret.
+  aur:
+    needs: releases
+    if: needs.releases.outputs.stable != 'none'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: publish arke-bin
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
+          TAG: ${{ needs.releases.outputs.stable }}
+        run: |
+          if [ -z "$AUR_SSH_KEY" ]; then
+            echo "No AUR_SSH_KEY secret yet: not publishing to the AUR."
+            exit 0
+          fi
+          export AUR_SSH_KEY_FILE="$RUNNER_TEMP/aur_key"
+          printf '%s\n' "$AUR_SSH_KEY" >"$AUR_SSH_KEY_FILE"
+          chmod 600 "$AUR_SSH_KEY_FILE"
+          sh update-aur.sh "$TAG" aur-out --push

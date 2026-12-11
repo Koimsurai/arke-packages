@@ -1,17 +1,23 @@
 #!/bin/sh
 # Picks the releases each channel publishes and downloads their Linux packages:
 #
-#   fetch.sh <packages dir>
+#   fetch.sh [--tags-only] <packages dir>
 #
 # stable: the newest stable release that has Linux packages (none while Linux is in preview).
 # rc:     the newest release with Linux packages, stable or not, as Arke's RC update channel
 #         takes a stable release once one is newer.
-# Each channel's folder gets the .deb, .rpm and .pkg.tar.zst files, checked against the release's
-# .sha256 files, and TAG with the release's tag. Needs gh (GH_TOKEN) and sha256sum.
+# Each channel's folder gets TAG with the release's tag and, unless --tags-only, the .deb, .rpm
+# and .pkg.tar.zst files, checked against the release's .sha256 files. Needs gh (GH_TOKEN) and
+# sha256sum.
 set -eu
 
+tags_only=false
+if [ "${1:-}" = --tags-only ]; then
+    tags_only=true
+    shift
+fi
 if [ "$#" -ne 1 ]; then
-    echo "usage: $0 <packages dir>" >&2
+    echo "usage: $0 [--tags-only] <packages dir>" >&2
     exit 2
 fi
 out=$1
@@ -37,6 +43,10 @@ for channel in stable rc; do
         continue
     fi
     echo "fetch.sh: $channel: $tag"
+    if [ "$tags_only" = true ]; then
+        printf '%s\n' "$tag" >"$dir/TAG"
+        continue
+    fi
     gh release download "$tag" --repo "$repo" --dir "$dir" --clobber \
         --pattern '*.deb' --pattern '*.rpm' --pattern '*.pkg.tar.zst' \
         --pattern '*.deb.sha256' --pattern '*.rpm.sha256' --pattern '*.pkg.tar.zst.sha256'

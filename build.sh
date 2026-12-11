@@ -23,11 +23,12 @@ fi
 in=$(cd "$1" && pwd)
 mkdir -p "$2"
 site=$(cd "$2" && pwd)
-: "${SIGNING_KEY:?set SIGNING_KEY to the signing key's fingerprint}"
+: "${SIGNING_KEY:?set SIGNING_KEY to the fingerprint of the signing key}"
 url=${SITE_URL:-https://koimsurai.github.io/arke-packages}
 channels="stable rc"
 
 sign_detached() { # <file> <signature> [--armor]
+    # shellcheck disable=SC2086 # no word at all without --armor
     gpg --batch --yes --pinentry-mode loopback --passphrase '' --local-user "$SIGNING_KEY" \
         ${3:-} --detach-sign --output "$2" "$1"
 }
