@@ -1,11 +1,11 @@
 {
   "rc": {
     "hashes": {
-      "aarch64": "sha256-I26CbVZkguKSnXyD3Z24PW2BPaGzSaQFcyeV5uRFkGs=",
-      "x86_64": "sha256-gm8rkaqZAefzTbzM3DHl7Ft9mPDa5r70X5ddmcmhIxE="
+      "aarch64": "sha256-FIJrbIwFUyB7fxItO2fIBVv3ijf3s8Pq/oDXZnnZcJI=",
+      "x86_64": "sha256-KerWxlLz0neE1H9IoNon8aCmRkTKQHNlOcMgUzjmgFU="
     },
-    "tag": "v0.13.2-rc.1",
-    "version": "0.13.2-rc.1"
+    "tag": "v0.13.2-rc.2",
+    "version": "0.13.2-rc.2"
   },
   "stable": null
 }
